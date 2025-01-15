@@ -11,6 +11,9 @@ import Lenis from 'lenis'
 import vertexShader from './shaders/vertex.glsl'
 import fragmentShader from './shaders/fragment.glsl'
 
+import TouchTexture from './TouchTexture.js'
+
+
 gsap.registerPlugin(ScrollTrigger)
 
 class ThreeScene {
@@ -31,7 +34,6 @@ class ThreeScene {
 
   initScene() {
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color("#e0d2ce")
   }
 
   initCamera() {
@@ -103,77 +105,84 @@ class ThreeScene {
 
     this.loader.load('/model.glb', (gltf) => {
 
-      gltf.scene.traverse((child) => {
-        if (child.isMesh) {
-          const material = new THREE.ShaderMaterial({
-            uniforms: {
-              uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
-              uAspect: { value: window.innerWidth / window.innerHeight },
-              uDPR: { value: window.devicePixelRatio },
-              uTime: { value: this.time },
-              uScroll: { value: 0 },
-              uScrollSpeed: { value: 0.1 },
-              uOpacity: { value: 1 },
-              uSwitchColorTransition: { value: 0 },
-              tMaskNoise: { value: this.textureLoader.load('/noise.png') },
-              tFlow: { value: null },
-              uTransition: { value: 0 },
-              tPlaster: { value: this.textureLoader.load('/plaster.jpg') },
-              uTextureStrength: { value: 1.0 },
-              uGradientStrength: { value: 1.0 },
-              uSwitchColorFastScroll: { value: 0 },
-              tFluidFlowmap: { value: null },
-              uFastScroll: { value: 0 },
-              uBrightnessFactor: { value: 0.6 },
-              uBrightnessOffset: { value: 0.4 },
-              tBake1: { value: child.material.map },
-              tBake2: { value: child.material.emissiveMap }
-            },
+      // gltf.scene.traverse((child) => {
+      //   if (child.isMesh) {
+      //     const material = new THREE.ShaderMaterial({
+      //       uniforms: {
+      //         uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+      //         uAspect: { value: window.innerWidth / window.innerHeight },
+      //         uDPR: { value: window.devicePixelRatio },
+      //         uTime: { value: this.time },
+      //         uScroll: { value: 0 },
+      //         uScrollSpeed: { value: 0.1 },
+      //         uOpacity: { value: 1 },
+      //         uSwitchColorTransition: { value: 0 },
+      //         tMaskNoise: { value: this.textureLoader.load('/noise.png') },
+      //         tFlow: { value: null },
+      //         uTransition: { value: 0 },
+      //         tPlaster: { value: this.textureLoader.load('/plaster.jpg') },
+      //         uTextureStrength: { value: 1.0 },
+      //         uGradientStrength: { value: 1.0 },
+      //         uSwitchColorFastScroll: { value: 0 },
+      //         tFluidFlowmap: { value: null },
+      //         uFastScroll: { value: 0 },
+      //         uBrightnessFactor: { value: 0.6 },
+      //         uBrightnessOffset: { value: 0.4 },
+      //         tBake1: { value: child.material.map },
+      //         tBake2: { value: child.material.emissiveMap }
+      //       },
 
-            defines: {
-              SHOW_EFFECT_FLUID: false,
-              SHOW_EFFECT_COLORS: false,
-              SHOW_EFFECT_LINES: false,
-              EFFECT_AMPLITUDE: "0.57",
-              EFFECT_SHADOW_STRENGTH: "0.3",
-              EFFECT_FLUID_MAGNITUDE: "0.15",
-              EFFECT_FLUID_RED_COEF: "2.",
-              EFFECT_FLUID_GREEN_COEF: "1.",
-              EFFECT_FLUID_BLUE_COEF: "1.5",
-              EFFECT_LINES_SPEED: "2.",
-              EFFECT_LINES_SCALE: "4.",
-              EFFECT_LINES_STRENGTH: "0.",
-              EFFECT_LINES_WAVE_LENGTH: "0.15",
-              EFFECT_BASE_COLOR: "vec3(0.4784, 0.749, 0.7725)",
-              EFFECT_BASE_THRESHOLD: "1.",
-              EFFECT_HUE_SHIFT: "-0.52",
-              EFFECT_COLOR_RANGE: "2.",
-              CHROMATIC_FRESNEL_SHARPNESS: "35.",
-              CHROMATIC_FRESNEL_OPACITY: "0.98",
-              CHROMATIC_SHADOW_RANGE: "vec2(0., 0.)",
-              CHROMATIC_SHADOW_OPACITY: "0.",
-              SCROLL_EXTRUDE_NOISE_SIZE: "7.77",
-              SCROLL_EXTRUDE_SPEED: "2.",
-              SCROLL_EXTRUDE_MASK: "vec2(-1., 1.)",
-              SCROLL_EXTRUDE_STRENGTH: "1.02"
-            },
+      //       defines: {
+      //         SHOW_EFFECT_FLUID: false,
+      //         SHOW_EFFECT_COLORS: false,
+      //         SHOW_EFFECT_LINES: false,
+      //         EFFECT_AMPLITUDE: "0.57",
+      //         EFFECT_SHADOW_STRENGTH: "0.3",
+      //         EFFECT_FLUID_MAGNITUDE: "0.15",
+      //         EFFECT_FLUID_RED_COEF: "2.",
+      //         EFFECT_FLUID_GREEN_COEF: "1.",
+      //         EFFECT_FLUID_BLUE_COEF: "1.5",
+      //         EFFECT_LINES_SPEED: "2.",
+      //         EFFECT_LINES_SCALE: "4.",
+      //         EFFECT_LINES_STRENGTH: "0.",
+      //         EFFECT_LINES_WAVE_LENGTH: "0.15",
+      //         EFFECT_BASE_COLOR: "vec3(0.4784, 0.749, 0.7725)",
+      //         EFFECT_BASE_THRESHOLD: "1.",
+      //         EFFECT_HUE_SHIFT: "-0.52",
+      //         EFFECT_COLOR_RANGE: "2.",
+      //         CHROMATIC_FRESNEL_SHARPNESS: "35.",
+      //         CHROMATIC_FRESNEL_OPACITY: "0.98",
+      //         CHROMATIC_SHADOW_RANGE: "vec2(0., 0.)",
+      //         CHROMATIC_SHADOW_OPACITY: "0.",
+      //         SCROLL_EXTRUDE_NOISE_SIZE: "7.77",
+      //         SCROLL_EXTRUDE_SPEED: "2.",
+      //         SCROLL_EXTRUDE_MASK: "vec2(-1., 1.)",
+      //         SCROLL_EXTRUDE_STRENGTH: "1.02"
+      //       },
 
-            vertexShader,
-            fragmentShader
-          })
+      //       vertexShader,
+      //       fragmentShader
+      //     })
 
-          child.material = material
-          child.material.needsUpdate = true
-
-
-        }
+      //     child.material = material
+      //     child.material.needsUpdate = true
 
 
-      })
+      //   }
 
-      this.scene.add(gltf.scene)
+
+      // })
+
+      // this.scene.add(gltf.scene)
     })
 
+    this.touchTexture = new TouchTexture()
+
+
+    const geo = new THREE.PlaneGeometry(5, 5)
+    this.material = new THREE.MeshBasicMaterial({ map: this.touchTexture })
+    this.mesh = new THREE.Mesh(geo, this.material)
+    this.scene.add(this.mesh)
 
 
   }
@@ -208,6 +217,10 @@ class ThreeScene {
       requestAnimationFrame(render)
       const delta = clock.getDelta()
       this.composer.render(delta)
+
+      this.touchTexture.update(delta)
+      this.material.map = this.touchTexture.texture
+
 
       this.time += delta
       this.camera.position.y = -scrollY / 100
