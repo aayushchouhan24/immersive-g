@@ -1,82 +1,104 @@
-
 import './styles.css'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
-import { EffectComposer, RenderPass, BloomEffect, EffectPass, HueSaturationEffect, BrightnessContrastEffect, VignetteEffect, ToneMappingEffect, SMAAEffect } from 'postprocessing'
+
+import Lenis from 'lenis'
 import gsap from 'gsap'
 import ScrollTrigger from 'gsap/ScrollTrigger'
-import Lenis from 'lenis'
 
 import vertexShader from './shaders/vertex.glsl'
 import fragmentShader from './shaders/fragment.glsl'
 
-import TouchTexture from './TouchTexture.js'
+
+import { TrailTexture } from './TrailTexture.js'
+
+
+import GUI from 'lil-gui'
 
 
 gsap.registerPlugin(ScrollTrigger)
 
 class ThreeScene {
   constructor() {
-    this.canvasContainer = document.querySelector('.canvasContainer')
-    this.mouse = new THREE.Vector2()
-    this.time = 0
-    this.initScene()
-    this.initCamera()
-    this.initRenderer()
-    this.initEffects()
-    this.initLoaders()
-    this.initLighting()
-    this.handleResize()
-    this.animate()
-    this.initControls()
-  }
+    this.lenis = new Lenis({ autoRaf: true })
 
-  initScene() {
     this.scene = new THREE.Scene()
-  }
 
-  initCamera() {
-    this.camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 5, 20)
-    this.camera.position.set(0, 0, 15)
-  }
+    this.manager = this.setUpLoadingManager()
 
-  initRenderer() {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    this.renderer.setSize(window.innerWidth, window.innerHeight)
-    this.renderer.setPixelRatio(window.devicePixelRatio)
-    this.renderer.shadowMap.enabled = true
+    this.canvasContainer = document.querySelector('.canvasContainer')
+    this.width = this.canvasContainer.offsetWidth
+    this.height = this.canvasContainer.offsetHeight
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
+    this.renderer.setSize(this.width, this.height)
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.LinearToneMapping
+
     this.canvasContainer.appendChild(this.renderer.domElement)
+
+    this.camera = new THREE.PerspectiveCamera(70, this.width / this.height, 0.01, 1000)
+    this.camera.position.set(0, 0, 5)
+
+    this.textureLoader = new THREE.TextureLoader(this.manager)
+
+    this.loader = new GLTFLoader(this.manager)
+    this.draco = new DRACOLoader(this.manager)
+    this.draco.setDecoderConfig({ type: 'js' })
+    this.draco.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/')
+    this.loader.setDRACOLoader(this.draco)
+
+    this.time = 0
+
+    this.trailTexture = new TrailTexture({
+      size: 512,
+      maxAge: 2000,
+      radius: 0.2,
+      intensity: 0.1,
+      interpolate: 5,
+      smoothing: 0,
+      minForce: 0.1,
+    })
+    this.raycaster = new THREE.Raycaster()
+    this.pointer = new THREE.Vector2()
+    this.pointerPosition = new THREE.Vector2()
+
+
+    this.mouseEvents()
+    this.addObjects()
+    this.resize()
+    this.render()
+    this.handleResize()
+    this.handleResize()
   }
 
+  mouseEvents() {
 
-  initEffects() {
-    this.composer = new EffectComposer(this.renderer)
-    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.fboScene = new THREE.Scene()
+    this.fboCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
 
-    const bloomEffect = new BloomEffect({ intensity: 0.13, radius: 2, blendFunction: 28, luminanceSmoothing: 0.025, luminanceThreshold: 0.9 })
-    const hueSaturationEffect = new HueSaturationEffect({ hue: 0.0, saturation: 0.29, blendFunction: 23 })
-    const brightnessContrastEffect = new BrightnessContrastEffect({ brightness: 0.05, contrast: 0.05 })
-    const vignetteEffect = new VignetteEffect({ eskil: false, offset: 0.5, darkness: 0.5, blendFunction: 23 })
-    const toneMappingEffect = new ToneMappingEffect({ mode: 6, exposure: 1, middleGrey: 0.6, whitePoint: 4, minLuminance: 0.01, blendFunction: 23, adaptationRate: 1, averageLuminance: 1 })
-    const smaaEffect = new SMAAEffect({ preset: 2, edgeDetectionMode: 2, edgeDetectionThreshold: 0.05, predicationMode: 1, predicationScale: 2, predicationStrength: 0.4, predicationThreshold: 0.01, blendFunction: 23 })
+    this.fboMaterial = new THREE.MeshBasicMaterial()
+    this.fboMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fboMaterial)
+    this.fboScene.add(this.fboMesh)
 
-    this.composer.addPass(new EffectPass(this.camera,
-      // bloomEffect,
-      // hueSaturationEffect,
-      // brightnessContrastEffect,
-      // vignetteEffect,
-      // toneMappingEffect,
-      // smaaEffect
-    ))
+    window.addEventListener('pointermove', (e) => {
+      this.pointer.x = (e.clientX / this.width) * 2 - 1
+      this.pointer.y = -(e.clientY / this.height) * 2 + 1
+
+      this.raycaster.setFromCamera(this.pointer, this.fboCamera)
+      const intersects = this.raycaster.intersectObject(this.fboMesh)
+
+      if (intersects.length > 0) {
+        const uv = intersects[0].uv
+        this.trailTexture.addTouch(uv)
+      }
+    })
+
   }
 
-  initLoaders() {
+  setUpLoadingManager() {
     const manager = new THREE.LoadingManager()
-    const lenis = new Lenis({ autoRaf: true })
-
     const progressElement = document.querySelector('.loading-bar-text')
     const progressCircle = document.querySelector('.progressCircle')
     const loadingWrap = document.querySelector('.loading-wrap')
@@ -92,172 +114,90 @@ class ThreeScene {
       setTimeout(() => {
         loadingWrap.style.opacity = 0
         setTimeout(() => loadingWrap.remove(), 300)
-        this.canvasContainer.style.display = 'block'
+        this.canvasContainer.classList.remove('hidden')
       }, 100)
     }
 
-    this.textureLoader = new THREE.TextureLoader(manager)
-    this.loader = new GLTFLoader(manager)
-    this.draco = new DRACOLoader(manager)
-    this.draco.setDecoderConfig({ type: 'js' })
-    this.draco.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/')
-    this.loader.setDRACOLoader(this.draco)
+    return manager
+  }
+
+  addObjects() {
+
+    this.tFlow = {
+      value: null
+    }
 
     this.loader.load('/model.glb', (gltf) => {
 
-      // gltf.scene.traverse((child) => {
-      //   if (child.isMesh) {
-      //     const material = new THREE.ShaderMaterial({
-      //       uniforms: {
-      //         uResolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
-      //         uAspect: { value: window.innerWidth / window.innerHeight },
-      //         uDPR: { value: window.devicePixelRatio },
-      //         uTime: { value: this.time },
-      //         uScroll: { value: 0 },
-      //         uScrollSpeed: { value: 0.1 },
-      //         uOpacity: { value: 1 },
-      //         uSwitchColorTransition: { value: 0 },
-      //         tMaskNoise: { value: this.textureLoader.load('/noise.png') },
-      //         tFlow: { value: null },
-      //         uTransition: { value: 0 },
-      //         tPlaster: { value: this.textureLoader.load('/plaster.jpg') },
-      //         uTextureStrength: { value: 1.0 },
-      //         uGradientStrength: { value: 1.0 },
-      //         uSwitchColorFastScroll: { value: 0 },
-      //         tFluidFlowmap: { value: null },
-      //         uFastScroll: { value: 0 },
-      //         uBrightnessFactor: { value: 0.6 },
-      //         uBrightnessOffset: { value: 0.4 },
-      //         tBake1: { value: child.material.map },
-      //         tBake2: { value: child.material.emissiveMap }
-      //       },
+      this.model = gltf.scene
 
-      //       defines: {
-      //         SHOW_EFFECT_FLUID: false,
-      //         SHOW_EFFECT_COLORS: false,
-      //         SHOW_EFFECT_LINES: false,
-      //         EFFECT_AMPLITUDE: "0.57",
-      //         EFFECT_SHADOW_STRENGTH: "0.3",
-      //         EFFECT_FLUID_MAGNITUDE: "0.15",
-      //         EFFECT_FLUID_RED_COEF: "2.",
-      //         EFFECT_FLUID_GREEN_COEF: "1.",
-      //         EFFECT_FLUID_BLUE_COEF: "1.5",
-      //         EFFECT_LINES_SPEED: "2.",
-      //         EFFECT_LINES_SCALE: "4.",
-      //         EFFECT_LINES_STRENGTH: "0.",
-      //         EFFECT_LINES_WAVE_LENGTH: "0.15",
-      //         EFFECT_BASE_COLOR: "vec3(0.4784, 0.749, 0.7725)",
-      //         EFFECT_BASE_THRESHOLD: "1.",
-      //         EFFECT_HUE_SHIFT: "-0.52",
-      //         EFFECT_COLOR_RANGE: "2.",
-      //         CHROMATIC_FRESNEL_SHARPNESS: "35.",
-      //         CHROMATIC_FRESNEL_OPACITY: "0.98",
-      //         CHROMATIC_SHADOW_RANGE: "vec2(0., 0.)",
-      //         CHROMATIC_SHADOW_OPACITY: "0.",
-      //         SCROLL_EXTRUDE_NOISE_SIZE: "7.77",
-      //         SCROLL_EXTRUDE_SPEED: "2.",
-      //         SCROLL_EXTRUDE_MASK: "vec2(-1., 1.)",
-      //         SCROLL_EXTRUDE_STRENGTH: "1.02"
-      //       },
+      gltf.scene.traverse((child) => {
+        if (child.isMesh) {
+          const material = new THREE.ShaderMaterial({
+            uniforms: {
+              opacity: { value: 1 },
+              darkMode: { value: 0 },
+              touchTexture: this.tFlow,
+              plaster: { value: this.textureLoader.load('/plaster.jpg') },
+              plasterStrength: { value: .5 },
+              contrast: { value: 0.6 },
+              brightness: { value: 0.4 },
+              map: { value: child.material.map },
+              emissive: { value: child.material.emissiveMap }
+            },
+            vertexShader,
+            fragmentShader
+          })
 
-      //       vertexShader,
-      //       fragmentShader
-      //     })
-
-      //     child.material = material
-      //     child.material.needsUpdate = true
+          child.material = material
+          child.material.needsUpdate = true
+        }
 
 
-      //   }
+      })
 
-
-      // })
-
-      // this.scene.add(gltf.scene)
+      this.scene.add(gltf.scene)
     })
-
-    this.touchTexture = new TouchTexture()
-
-
-    const geo = new THREE.PlaneGeometry(5, 5)
-    this.material = new THREE.MeshBasicMaterial({ map: this.touchTexture })
-    this.mesh = new THREE.Mesh(geo, this.material)
-    this.scene.add(this.mesh)
-
-
   }
 
-  initLighting() {
-    this.scene.add(new THREE.AmbientLight("#feefef", 1.88))
-
-    const lights = []
-
-    lights.forEach(({ parms, position, castShadow }) => {
-      const light = new THREE.PointLight(...parms)
-      light.position.set(...position)
-      light.castShadow = castShadow
-      light.shadow.mapSize.set(1024, 1024)
-      this.scene.add(light)
-    })
+  resize() {
+    this.width = this.canvasContainer.offsetWidth
+    this.height = this.canvasContainer.offsetHeight
+    this.renderer.setSize(this.width, this.height)
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.camera.aspect = this.width / this.height
+    this.camera.updateProjectionMatrix()
   }
 
   handleResize() {
     window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight
-      this.camera.updateProjectionMatrix()
-      this.renderer.setSize(window.innerWidth, window.innerHeight)
-      this.composer.setSize(window.innerWidth, window.innerHeight)
+      this.resize()
     }, false)
   }
 
+  handleSroll() {
+    document.addEventListener('wheel', (e) => {
+      console.log(scrollY)
+    })
+  }
 
-  animate() {
+  render() {
     const clock = new THREE.Clock()
     const render = () => {
       requestAnimationFrame(render)
       const delta = clock.getDelta()
-      this.composer.render(delta)
-
-      this.touchTexture.update(delta)
-      this.material.map = this.touchTexture.texture
-
-
       this.time += delta
-      this.camera.position.y = -scrollY / 100
 
+      this.trailTexture.update(delta)
+      this.tFlow.value = this.trailTexture.texture
+
+      this.renderer.render(this.scene, this.camera)
 
     }
     render()
   }
-
-  initControls() {
-    window.addEventListener("mousemove", (event) => {
-      const rect = this.canvasContainer.getBoundingClientRect()
-      const normalizedX = THREE.MathUtils.clamp((event.clientX - rect.x) / rect.width, 0, 1)
-      const normalizedY = THREE.MathUtils.clamp((event.clientY - rect.y) / rect.height, 0, 1)
-      this.mouse.x = 2 * normalizedX - 1
-      this.mouse.y = 2 * -normalizedY + 1
-    })
-
-    window.addEventListener("touchmove", (event) => {
-      const rect = this.canvasContainer.getBoundingClientRect()
-      const normalizedX = THREE.MathUtils.clamp((event.touches[0].clientX - rect.x) / rect.width, 0, 1)
-      const normalizedY = THREE.MathUtils.clamp((event.touches[0].clientY - rect.y) / rect.height, 0, 1)
-      this.mouse.x = 2 * normalizedX - 1
-      this.mouse.y = 2 * -normalizedY + 1
-    })
-
-    window.addEventListener("touchstart", (event) => {
-      event.preventDefault()
-    })
-
-    window.addEventListener("touchend", (event) => {
-      event.preventDefault()
-    })
-
-  }
-
 }
 
-
-new ThreeScene()
+document.addEventListener('DOMContentLoaded', () => {
+  new ThreeScene()
+})
