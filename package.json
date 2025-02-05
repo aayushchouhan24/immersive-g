@@ -14,7 +14,8 @@
     "lil-gui": "^0.20.0",
     "postprocessing": "^6.36.6",
     "simplex-noise": "^4.0.3",
-    "three": "^0.172.0"
+    "three": "^0.172.0",
+    "troika-three-text": "^0.52.3"
   },
   "devDependencies": {
     "vite": "^6.0.7",
